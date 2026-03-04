@@ -252,21 +252,36 @@ Use these findings to negotiate creator rates and optimize your ad creative.
       setViralPotential(potential);
       setSimulationProgress(40);
 
-      // 3. Simulate Sharing Loop
-      const results = [];
+      // 3. Simulate Sharing Loop (Monte Carlo)
+      const monteCarloCount = 10000;
+      const monteCarloLog: string[] = ["AgentID,ArchetypeID,VALS,DecisionStyle,Shared,SharesCount"];
       let totalShares = 0;
-      for (let i = 0; i < generatedPersonas.length; i++) {
-        const persona = generatedPersonas[i];
-        const shareResult = calculateShareDecision(persona, potential.shareability_score);
-        
-        if (shareResult.shared) totalShares += shareResult.sharesCount;
+      let sharedCount = 0;
 
-        setSimLogs(prev => [...prev, { 
-          personaId: persona.id, 
-          action: shareResult.shared ? `Shared with ${shareResult.sharesCount} people` : 'Watched but didn\'t share',
-          success: shareResult.shared
-        }]);
-        setSimulationProgress(prev => prev + (40 / generatedPersonas.length));
+      for (let i = 0; i < monteCarloCount; i++) {
+        const archetypeIndex = Math.floor(Math.random() * generatedPersonas.length);
+        const archetype = generatedPersonas[archetypeIndex];
+        const shareResult = calculateShareDecision(archetype, potential.shareability_score);
+        
+        if (shareResult.shared) {
+          totalShares += shareResult.sharesCount;
+          sharedCount++;
+        }
+
+        monteCarloLog.push(`${i},${archetype.id},${archetype.vals_segment},${archetype.decision_style},${shareResult.shared},${shareResult.sharesCount}`);
+
+        // Update logs for the first 20 agents for UI feedback
+        if (i < 20) {
+          setSimLogs(prev => [...prev, { 
+            personaId: archetype.id, 
+            action: shareResult.shared ? `Shared with ${shareResult.sharesCount} people` : 'Watched but didn\'t share',
+            success: shareResult.shared
+          }]);
+        }
+        
+        if (i % 500 === 0) {
+          setSimulationProgress(40 + (40 * (i / monteCarloCount)));
+        }
       }
 
       // 4. Calculate Viral Growth
@@ -290,9 +305,10 @@ Use these findings to negotiate creator rates and optimize your ad creative.
         predicted_low_price: 0,
         predicted_med_price: 0,
         predicted_high_price: 0,
-        discovered_share_rate: totalShares / (generatedPersonas.length * 5), // Rough estimate
+        discovered_share_rate: sharedCount / monteCarloCount,
         viral_coefficient: kFactor,
         organic_reach: Math.round(organicReach),
+        raw_simulation_log: monteCarloLog.join("\n"),
         created_at: new Date().toISOString()
       };
 
@@ -393,11 +409,9 @@ Use these findings to negotiate creator rates and optimize your ad creative.
         if (result.bought) mcBought++;
         if (result.clicked) mcClicked++;
 
-        // We limit the log to 1,000 entries to prevent memory/storage overflow,
-        // while still simulating the full 10,000+ audience.
-        if (i < 1000) { 
-          monteCarloLog.push(`${i},${archetype.id},${archetype.vals_segment},${archetype.decision_style},${result.clicked},${result.bought},${result.score.toFixed(4)}`);
-        }
+        // We include all 10,000 entries in the log as requested by the user
+        // to allow for full verification of the simulation.
+        monteCarloLog.push(`${i},${archetype.id},${archetype.vals_segment},${archetype.decision_style},${result.clicked},${result.bought},${result.score.toFixed(4)}`);
       }
 
       const buyRate = mcBought / monteCarloCount;
